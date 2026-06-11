@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.uberapp</groupId>
+    <artifactId>uber-app</artifactId>
+    <version>0.0.1-SNAPSHOT</version>
+    <packaging>pom</packaging>
+    <name>uber-app</name>
+    <description>Uber-like ride-sharing app — microservices learning project</description>
+
+    <!--
+        Root POM — aggregates all services so IntelliJ (and Maven) treat them
+        as one multi-module project. Each service still has its own Spring Boot
+        parent and builds independently; this POM only declares the module list.
+
+        To build all services at once: mvn clean install (from this directory)
+        To build a single service:     cd user-service && mvn clean install
+    -->
+    <modules>
+        <module>user-service</module>
+        <module>trip-service</module>
+        <module>api-gateway</module>
+        <module>notification-service</module>
+    </modules>
+
+</project>

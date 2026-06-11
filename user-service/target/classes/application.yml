@@ -1,0 +1,30 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: user-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/userdb
+    username: postgres
+    password: postgres
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+    properties:
+      hibernate:
+        format_sql: true
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+
+# JWT configuration
+# Secret must be a Base64-encoded string of at least 32 bytes (256 bits) for HS256
+jwt:
+  secret: c3VwZXItc2VjcmV0LWp3dC1rZXktZm9yLXViZXItYXBwLTIwMjQ=
+  expiration: 86400000  # 24 hours in milliseconds
+
+logging:
+  level:
+    com.uberapp.userservice: DEBUG
+    org.hibernate.SQL: DEBUG

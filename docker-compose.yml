@@ -1,0 +1,82 @@
+version: '3.8'
+
+# ──────────────────────────────────────────────
+# Uber App — Docker Compose (Databases only)
+#
+# Services run locally in IntelliJ on these ports:
+#   api-gateway  → 8080   (Phase 2 — route all client traffic here)
+#   user-service → 8081
+#   trip-service → 8082
+#
+# To add a service to Docker in a future phase, copy the pattern:
+#   service-name:
+#     image: <image>
+#     ports: ["host:container"]
+#     depends_on: [user-db | trip-db]
+#     networks: [uber-network]
+# ──────────────────────────────────────────────
+
+services:
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: rabbitmq
+    ports:
+      - "5672:5672"    # AMQP protocol — used by Spring services
+      - "15672:15672"  # Management UI — http://localhost:15672 (guest/guest)
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    networks:
+      - uber-network
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  user-db:
+    image: postgres:15
+    container_name: user-db
+    environment:
+      POSTGRES_DB: userdb
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - user-db-data:/var/lib/postgresql/data
+    networks:
+      - uber-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d userdb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  trip-db:
+    image: postgres:15
+    container_name: trip-db
+    environment:
+      POSTGRES_DB: tripdb
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5433:5432"
+    volumes:
+      - trip-db-data:/var/lib/postgresql/data
+    networks:
+      - uber-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d tripdb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  user-db-data:
+  trip-db-data:
+
+networks:
+  uber-network:
+    driver: bridge

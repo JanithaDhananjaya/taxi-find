@@ -1,0 +1,64 @@
+server:
+  port: 8082
+
+spring:
+  application:
+    name: trip-service
+  datasource:
+    url: jdbc:postgresql://localhost:5433/tripdb
+    username: postgres
+    password: postgres
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+    properties:
+      hibernate:
+        format_sql: true
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+  cloud:
+    openfeign:
+      # Enable Feign's built-in circuit breaker support (used by FallbackFactory)
+      circuitbreaker:
+        enabled: true
+
+# External service URLs
+services:
+  user-service:
+    url: http://localhost:8081
+
+# JWT — must match user-service secret exactly
+jwt:
+  secret: c3VwZXItc2VjcmV0LWp3dC1rZXktZm9yLXViZXItYXBwLTIwMjQ=
+
+# --- Resilience4j Circuit Breaker configuration ---
+# The "userService" instance name matches @CircuitBreaker(name = "userService") in UserVerificationService
+resilience4j:
+  circuitbreaker:
+    instances:
+      userService:
+        # Start recording failures after at least 5 calls in the window
+        minimumNumberOfCalls: 5
+        # Use a count-based sliding window of 10 calls
+        slidingWindowType: COUNT_BASED
+        slidingWindowSize: 10
+        # Open circuit when >= 50% of calls fail
+        failureRateThreshold: 50
+        # Stay open for 30 seconds, then try HALF-OPEN
+        waitDurationInOpenState: 30s
+        # Allow 3 test calls in HALF-OPEN state before deciding to close or re-open
+        permittedNumberOfCallsInHalfOpenState: 3
+        automaticTransitionFromOpenToHalfOpenEnabled: true
+        registerHealthIndicator: true
+        # UserServiceException is a BUSINESS error (rider not found), not an infrastructure
+        # failure — don't count it toward the circuit breaker's failure rate
+        ignoreExceptions:
+          - com.uberapp.tripservice.exception.UserServiceException
+
+logging:
+  level:
+    com.uberapp.tripservice: DEBUG
+    com.uberapp.tripservice.client: DEBUG
+    org.hibernate.SQL: DEBUG
+    io.github.resilience4j: DEBUG

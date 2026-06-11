@@ -1,0 +1,373 @@
+{
+  "info": {
+    "name": "Uber App — Phase 2 + 3",
+    "description": "All requests go through the API Gateway (port 8080).\n\n## Setup\n1. Start Docker: `docker-compose up -d`  (starts PostgreSQL x2 + RabbitMQ)\n2. Start user-service (8081), trip-service (8082), api-gateway (8080), notification-service (8083) in IntelliJ\n3. Run **Register** then **Login** — the login test script saves the token automatically\n4. All secured requests will use that token automatically\n\n## RabbitMQ Management UI\nhttp://localhost:15672  (guest / guest)\nCheck the Queues tab to see message counts in trip.requested.queue and trip.completed.queue\n\n## Phase 3 Event Flow\nCreate Trip → trip-service publishes to trip.requested.queue → notification-service logs driver alert\nComplete Trip → trip-service publishes to trip.completed.queue → notification-service logs receipt",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080",
+      "type": "string",
+      "description": "API Gateway URL — change port if needed"
+    },
+    {
+      "key": "token",
+      "value": "",
+      "type": "string",
+      "description": "JWT token — populated automatically by the Login request's test script"
+    },
+    {
+      "key": "userId",
+      "value": "",
+      "type": "string",
+      "description": "Logged-in user's UUID — populated automatically by the Login request's test script"
+    },
+    {
+      "key": "tripId",
+      "value": "",
+      "type": "string",
+      "description": "Created trip UUID — populate manually after Create Trip"
+    }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "description": "Public endpoints — no JWT required. The API Gateway allows /api/v1/auth/** without token validation.",
+      "item": [
+        {
+          "name": "Register",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "register"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Alice Rider\",\n  \"email\": \"alice@example.com\",\n  \"password\": \"password123\",\n  \"role\": \"RIDER\"\n}"
+            },
+            "description": "Creates a new user account. Returns a JWT token immediately — you can skip Login if you save the token here.\n\nRoles: RIDER or DRIVER"
+          }
+        },
+        {
+          "name": "Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var json = pm.response.json();",
+                  "if (json.token) {",
+                  "    pm.collectionVariables.set('token', json.token);",
+                  "    pm.collectionVariables.set('userId', json.userId);",
+                  "    console.log('Token saved. userId:', json.userId);",
+                  "} else {",
+                  "    console.warn('Login response did not contain a token:', JSON.stringify(json));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "login"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"alice@example.com\",\n  \"password\": \"password123\"\n}"
+            },
+            "description": "Authenticates a user and returns a JWT token.\n\nThe test script automatically saves `token` and `userId` as collection variables so all subsequent requests use them."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Users",
+      "description": "User profile endpoints — JWT required. The API Gateway validates the token before forwarding to user-service.",
+      "item": [
+        {
+          "name": "Get My Profile",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users/me",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "users", "me"]
+            },
+            "description": "Returns the profile of the currently logged-in user. Identity is determined from the JWT, not a path param."
+          }
+        },
+        {
+          "name": "Get User by ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/users/{{userId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "users", "{{userId}}"]
+            },
+            "description": "Fetches a user by UUID. Uses the `userId` collection variable saved during login."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Trips",
+      "description": "Trip lifecycle endpoints — JWT required.\n\nPhase 2 security improvement: riderId is no longer accepted in the request body. trip-service extracts it directly from the JWT, so a user can only create trips for themselves.",
+      "item": [
+        {
+          "name": "Create Trip",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "    var json = pm.response.json();",
+                  "    pm.collectionVariables.set('tripId', json.id);",
+                  "    console.log('Trip created. tripId:', json.id);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/trips",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "trips"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"pickupLocation\": \"Colombo Fort\",\n  \"destination\": \"Colombo Airport\",\n  \"estimatedFare\": 1500.00\n}"
+            },
+            "description": "Creates a new trip in REQUESTED status.\n\nNote: riderId is NOT in the body — trip-service reads it from your JWT. The test script saves `tripId` automatically."
+          }
+        },
+        {
+          "name": "Get Trip by ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/trips/{{tripId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "trips", "{{tripId}}"]
+            },
+            "description": "Fetches a single trip by UUID. Uses the `tripId` saved after Create Trip."
+          }
+        },
+        {
+          "name": "Get Trips by Rider ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/trips/rider/{{userId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "trips", "rider", "{{userId}}"]
+            },
+            "description": "Returns all trips for a given rider UUID."
+          }
+        },
+        {
+          "name": "Match Trip (REQUESTED → MATCHED)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/trips/{{tripId}}/match",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "trips", "{{tripId}}", "match"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"driverId\": \"00000000-0000-0000-0000-000000000001\"\n}"
+            },
+            "description": "Assigns a driver to the trip. Status transitions: REQUESTED → MATCHED.\n\nReplace driverId with a real driver UUID from your database, or use a placeholder for testing."
+          }
+        },
+        {
+          "name": "Start Trip (MATCHED → IN_PROGRESS)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/trips/{{tripId}}/start",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "trips", "{{tripId}}", "start"]
+            },
+            "description": "Driver picks up the rider. Status transitions: MATCHED → IN_PROGRESS."
+          }
+        },
+        {
+          "name": "Complete Trip (IN_PROGRESS → COMPLETED)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/trips/{{tripId}}/complete",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "trips", "{{tripId}}", "complete"]
+            },
+            "description": "Trip reaches the destination. Status transitions: IN_PROGRESS → COMPLETED."
+          }
+        },
+        {
+          "name": "Cancel Trip",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/trips/{{tripId}}/cancel",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "trips", "{{tripId}}", "cancel"]
+            },
+            "description": "Cancels the trip. Can be called from REQUESTED or MATCHED status."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Phase 3 — RabbitMQ Event Flow",
+      "description": "Verify async event-driven communication.\n\nAfter each step, check the notification-service console in IntelliJ for log output.\n\n## Curl equivalents\n\n### 1. Create trip (watch notification-service logs for DRIVER ALERT)\n```\ncurl -X POST http://localhost:8080/api/v1/trips \\\n  -H 'Content-Type: application/json' \\\n  -H 'Authorization: Bearer <your-token>' \\\n  -d '{\"pickupLocation\":\"Colombo Fort\",\"destination\":\"Colombo Airport\",\"estimatedFare\":1500}'\n```\nExpected notification-service log:\n  [DRIVER ALERT] Notifying nearby drivers about trip <tripId> from 'Colombo Fort'\n\n### 2. Run the full lifecycle then complete (watch for RECEIPT log)\n```\n# Match\ncurl -X PUT http://localhost:8080/api/v1/trips/<tripId>/match \\\n  -H 'Content-Type: application/json' \\\n  -H 'Authorization: Bearer <your-token>' \\\n  -d '{\"driverId\":\"00000000-0000-0000-0000-000000000001\"}'\n\n# Start\ncurl -X PUT http://localhost:8080/api/v1/trips/<tripId>/start \\\n  -H 'Authorization: Bearer <your-token>'\n\n# Complete\ncurl -X PUT http://localhost:8080/api/v1/trips/<tripId>/complete \\\n  -H 'Authorization: Bearer <your-token>'\n```\nExpected notification-service log:\n  [RECEIPT] Sending receipt to rider <riderId> for trip <tripId>. Fare: Rs. 1500.0\n\n### 3. Check RabbitMQ Management UI\nOpen http://localhost:15672 (guest/guest) → Queues tab\n- trip.requested.queue: messages-ready should be 0 (consumed)\n- trip.completed.queue: messages-ready should be 0 (consumed)\nIf notification-service is stopped you will see unacked messages pile up.",
+      "item": [
+        {
+          "name": "Check RabbitMQ Health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "http://localhost:15672/api/healthchecks/node",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "15672",
+              "path": ["api", "healthchecks", "node"]
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                { "key": "username", "value": "guest" },
+                { "key": "password", "value": "guest" }
+              ]
+            },
+            "description": "Calls the RabbitMQ Management REST API to verify the broker is up.\nExpected response: {\"status\": \"ok\"}"
+          }
+        },
+        {
+          "name": "List Queues (RabbitMQ API)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "http://localhost:15672/api/queues",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "15672",
+              "path": ["api", "queues"]
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                { "key": "username", "value": "guest" },
+                { "key": "password", "value": "guest" }
+              ]
+            },
+            "description": "Lists all queues with message counts via the RabbitMQ Management HTTP API.\nLook for trip.requested.queue and trip.completed.queue in the response.\nmessages_ready: 0 means all events have been consumed by notification-service."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Circuit Breaker Tests",
+      "description": "Tests to verify the Resilience4j circuit breaker behaviour.\n\n## How to test\n1. Stop user-service in IntelliJ (leave api-gateway and trip-service running)\n2. Send **Create Trip (user-service DOWN)** 5+ times — each call hits the fallback\n3. After 5 failures (50% threshold of a 10-call window) the circuit OPENS\n4. Send **Create Trip (circuit OPEN)** — the call is rejected instantly without attempting user-service\n5. Wait 30 seconds (waitDurationInOpenState) — circuit moves to HALF-OPEN\n6. Restart user-service, then send a few requests — circuit CLOSES again",
+      "item": [
+        {
+          "name": "Create Trip (user-service DOWN)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/trips",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "trips"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"pickupLocation\": \"Colombo Fort\",\n  \"destination\": \"Colombo Airport\",\n  \"estimatedFare\": 1500.00\n}"
+            },
+            "description": "Stop user-service before sending this.\n\nExpected response (while circuit is CLOSED and user-service is down):\n```json\n{ \"error\": \"User service is currently unavailable. Please try again later.\" }\n```\n\nExpected response (after circuit OPENS — no call to user-service at all):\nSame error, but returned immediately without the Feign timeout delay.\n\nCheck trip-service logs to see circuit breaker state transitions:\n  CLOSED → OPEN after 5+ failures\n  OPEN  → HALF-OPEN after 30 seconds\n  HALF-OPEN → CLOSED once user-service is back"
+          }
+        },
+        {
+          "name": "Request Without Token (expect 401)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/trips/{{tripId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "trips", "{{tripId}}"]
+            },
+            "description": "Sends a request without an Authorization header.\n\nExpected response (from API Gateway — request never reaches trip-service):\n```json\n{\n  \"status\": 401,\n  \"error\": \"Unauthorized\",\n  \"message\": \"Missing or invalid Authorization header\"\n}\n```"
+          }
+        },
+        {
+          "name": "Request With Invalid Token (expect 401)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer this.is.not.a.valid.jwt" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/trips/{{tripId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "trips", "{{tripId}}"]
+            },
+            "description": "Sends a tampered / invalid JWT.\n\nExpected response (from API Gateway):\n```json\n{\n  \"status\": 401,\n  \"error\": \"Unauthorized\",\n  \"message\": \"Invalid or expired JWT token\"\n}\n```"
+          }
+        }
+      ]
+    }
+  ]
+}

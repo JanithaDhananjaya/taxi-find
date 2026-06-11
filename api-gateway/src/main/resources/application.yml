@@ -1,0 +1,65 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      # --- Routing table ---
+      # Each route: id (for logs), uri (downstream service), predicates (match condition)
+      routes:
+        # Auth endpoints are public — no JWT needed (validated by the filter's public-paths list)
+        - id: user-service-auth
+          uri: http://localhost:8081
+          predicates:
+            - Path=/api/v1/auth/**
+
+        # User profile endpoints — JWT required
+        - id: user-service-users
+          uri: http://localhost:8081
+          predicates:
+            - Path=/api/v1/users/**
+
+        # Trip endpoints — JWT required
+        - id: trip-service
+          uri: http://localhost:8082
+          predicates:
+            - Path=/api/v1/trips/**
+
+      # --- Global CORS ---
+      # Allows any origin/method/header during development.
+      # Lock this down (specific origins, credentials) before deploying to production.
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOrigins: "*"
+            allowedMethods:
+              - GET
+              - POST
+              - PUT
+              - DELETE
+              - OPTIONS
+            allowedHeaders: "*"
+            exposedHeaders:
+              - Authorization
+
+# JWT secret — MUST match user-service exactly so the gateway can validate tokens
+# without calling user-service on every request
+jwt:
+  secret: c3VwZXItc2VjcmV0LWp3dC1rZXktZm9yLXViZXItYXBwLTIwMjQ=
+
+# Expose gateway routes via actuator for debugging
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, gateway
+  endpoint:
+    gateway:
+      enabled: true
+
+logging:
+  level:
+    com.uberapp.apigateway: DEBUG
+    org.springframework.cloud.gateway: DEBUG
